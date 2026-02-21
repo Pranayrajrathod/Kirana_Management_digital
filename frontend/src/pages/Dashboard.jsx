@@ -4,10 +4,9 @@ import { motion } from 'framer-motion';
 import { FaChartLine, FaBoxOpen, FaUsers, FaFileInvoiceDollar, FaMoneyBillWave, FaRobot } from 'react-icons/fa';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext'; // Ensure this path is correct
+import { AuthContext } from '../context/AuthContext'; 
 
 const Dashboard = () => {
-    // 1. Get user and loading state from your AuthContext
     const { user, loading: authLoading } = useContext(AuthContext);
 
     const [analytics, setAnalytics] = useState({ totalSales: 0, totalCredit: 0 });
@@ -18,7 +17,7 @@ const Dashboard = () => {
         let isMounted = true;
 
         const fetchAnalytics = async () => {
-            // Only attempt to fetch if the user is logged in and has a token
+            // 1. Safety Check: If no user or token, stop.
             if (!user || !user.token) {
                 setFetching(false);
                 return;
@@ -26,7 +25,8 @@ const Dashboard = () => {
 
             try {
                 setFetching(true);
-                const res = await axios.get('http://localhost:5000/api/analytics', {
+                // 2. CORRECTION: Added '/dashboard' to the URL to match your analyticsRoutes.js
+                const res = await axios.get('http://localhost:5000/api/analytics/dashboard', {
                     headers: { Authorization: `Bearer ${user.token}` }
                 });
 
@@ -39,8 +39,13 @@ const Dashboard = () => {
                 }
             } catch (err) {
                 if (isMounted) {
-                    console.error('Failed to fetch analytics', err);
-                    setError("Failed to load real-time data.");
+                    console.error('Failed to fetch analytics:', err);
+                    // 3. Detailed Error Handling
+                    if (err.response?.status === 404) {
+                        setError("Shop profile not found. Please create your shop first.");
+                    } else {
+                        setError("Failed to load real-time data. Check your server connection.");
+                    }
                 }
             } finally {
                 if (isMounted) setFetching(false);
@@ -79,7 +84,6 @@ const Dashboard = () => {
         }
     ];
 
-    // Show a global spinner if Auth is still checking
     if (authLoading) {
         return (
             <Container className="d-flex justify-content-center align-items-center" style={{ height: '80vh' }}>
@@ -89,7 +93,7 @@ const Dashboard = () => {
     }
 
     return (
-        <Container>
+        <Container className="py-4">
             <motion.div initial="hidden" animate="visible" variants={containerVariants}>
                 
                 {/* Header */}
@@ -98,21 +102,27 @@ const Dashboard = () => {
                         <h2 className="fw-bold mb-0">Overview</h2>
                         <p className="text-muted">Welcome back, {user?.name || 'Partner'}!</p>
                     </div>
-                    <Button as={Link} to="/billing" variant="success" className="d-flex align-items-center gap-2 shadow-sm">
+                    <Button as={Link} to="/billing" variant="success" className="d-flex align-items-center gap-2 shadow-sm px-4">
                         <FaFileInvoiceDollar /> New Bill
                     </Button>
                 </motion.div>
 
-                {error && <Alert variant="warning" className="border-0 shadow-sm">{error}</Alert>}
+                {/* Alert Display */}
+                {error && (
+                    <motion.div variants={itemVariants}>
+                        <Alert variant={error.includes("Shop") ? "info" : "warning"} className="border-0 shadow-sm mb-4">
+                            {error}
+                        </Alert>
+                    </motion.div>
+                )}
 
                 {/* Stats Section */}
-                
                 <Row className="mb-4">
                     {statCards.map((stat, idx) => (
                         <Col md={6} key={idx} className="mb-3">
                             <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }}>
                                 <Card className="h-100 border-0 shadow-sm" style={{ borderRadius: '16px' }}>
-                                    <Card.Body className="d-flex align-items-center">
+                                    <Card.Body className="d-flex align-items-center p-4">
                                         <div
                                             className={`rounded-circle p-3 me-3 d-flex align-items-center justify-content-center text-${stat.color}`}
                                             style={{ backgroundColor: `#${stat.bg}`, width: '70px', height: '70px', fontSize: '2rem' }}
@@ -120,7 +130,9 @@ const Dashboard = () => {
                                             {stat.icon}
                                         </div>
                                         <div>
-                                            <h6 className="text-muted text-uppercase fw-bold mb-1" style={{ fontSize: '0.8rem' }}>{stat.title}</h6>
+                                            <h6 className="text-muted text-uppercase fw-bold mb-1" style={{ fontSize: '0.8rem', letterSpacing: '0.5px' }}>
+                                                {stat.title}
+                                            </h6>
                                             {fetching ? (
                                                 <Spinner animation="border" size="sm" variant="secondary" />
                                             ) : (

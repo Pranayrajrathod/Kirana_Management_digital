@@ -5,51 +5,87 @@ const Shop = require("../models/Shop");
 const KhataTransaction = require("../models/KhataTransaction");
 
 exports.createBill = async (req, res) => {
-    const shop = await Shop.findOne({ owner: req.user._id });
+    try {
+        const shop = await Shop.findOne({ owner: req.user._id });
+        const { items, customerId, paymentMode } = req.body;
 
-    const { items, customerId, paymentMode } = req.body;
-
-    let totalAmount = 0;
-
-    for (let item of items) {
-        const product = await Product.findById(item.productId);
-
-        if (!product) {
-            return res.status(404).json({ message: "Product not found" });
+        if (!items || items.length === 0) {
+            return res.status(400).json({ message: "No products found in request" });
         }
 
-        if (product.stockQuantity < item.quantity) {
-            return res.status(400).json({ message: "Insufficient stock" });
+        let totalAmount = 0;
+        const finalItems = [];
+
+        for (let item of items) {
+            // This now matches the 'productId' sent from the frontend above
+            const product = await Product.findById(item.productId);
+            console.log(item.productId)
+            if (!product) {
+                return res.status(404).json({ message: "Product not found in database" });
+            }
+
+            if (product.stockQuantity < item.quantity) {
+                return res.status(400).json({ message: `Insufficient stock for ${product.name}` });
+            }
+
+            // Update Stock
+            product.stockQuantity -= item.quantity;
+            await product.save();
+
+            const itemTotal = product.price * item.quantity;
+            totalAmount += itemTotal;
+
+            // Push to a clean array to save in the Bill model
+            finalItems.push({
+                product: product._id,
+                name: product.name,
+                quantity: item.quantity,
+                price: product.price,
+                total: itemTotal
+            });
         }
 
-        product.stockQuantity -= item.quantity;
-        await product.save();
-
-        totalAmount += product.price * item.quantity;
-    }
-
-    const bill = await Bill.create({
-        shop: shop._id,
-        customer: customerId,
-        items,
-        totalAmount,
-        paymentMode,
-        status: paymentMode === "credit" ? "pending" : "paid"
-    });
-
-    if (paymentMode === "credit") {
-        await KhataTransaction.create({
+        const bill = await Bill.create({
             shop: shop._id,
-            customer: customerId,
-            bill: bill._id,
-            amount: totalAmount,
-            type: "credit"
+            customer: customerId || null,
+            items: finalItems,
+            totalAmount,
+            paymentMode,
+            status: paymentMode === "credit" ? "pending" : "paid"
         });
 
-        const customer = await Customer.findById(customerId);
-        customer.totalCredit += totalAmount;
-        await customer.save();
-    }
+        if (paymentMode === "credit" && customerId) {
+            await KhataTransaction.create({
+                shop: shop._id,
+                customer: customerId,
+                bill: bill._id,
+                amount: totalAmount,
+                type: "credit"
+            });
 
-    res.json(bill);
+            const customer = await Customer.findById(customerId);
+            if (customer) {
+                customer.totalCredit += totalAmount;
+                await customer.save();
+            }
+        }
+
+        res.status(201).json(bill);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: "Internal Server Error" });
+    }
+};
+
+exports.getBillHistory = async (req, res) => {
+    try {
+        const shop = await Shop.findOne({ owner: req.user._id });
+        const bills = await Bill.find({ shop: shop._id })
+            .populate('customer', 'name phone') // Get customer details
+            .sort({ createdAt: -1 }); // Newest first
+
+        res.json(bills);
+    } catch (error) {
+        res.status(500).json({ message: "Error fetching history" });
+    }
 };

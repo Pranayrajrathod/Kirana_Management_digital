@@ -1,26 +1,42 @@
-import React, { useState, useEffect } from 'react';
-import { Container, Row, Col, Card, Button, Form, Table, Modal, Badge } from 'react-bootstrap';
+import React, { useState, useEffect, useContext } from 'react';
+import { Container, Card, Button, Form, Table, Modal, Badge, Spinner } from 'react-bootstrap';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaPlus, FaUsers, FaMoneyCheckAlt, FaPhoneAlt } from 'react-icons/fa';
+import { FaPlus, FaUsers, FaPhoneAlt } from 'react-icons/fa';
 import axios from 'axios';
+import { AuthContext } from '../context/AuthContext';
 
 const Customers = () => {
+    const { user } = useContext(AuthContext);
     const [customers, setCustomers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
-
     const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
 
+    // 1. Memoized config to ensure headers are always fresh
+    const getConfig = () => ({
+        headers: {
+            Authorization: `Bearer ${user?.token}`,
+        },
+    });
+
     useEffect(() => {
-        fetchCustomers();
-    }, []);
+        // Only fetch if user and token actually exist
+        if (user && user.token) {
+            fetchCustomers();
+        } else {
+            // If no user after 2 seconds, stop loading to show "Login Required"
+            const timer = setTimeout(() => setLoading(false), 2000);
+            return () => clearTimeout(timer);
+        }
+    }, [user]);
 
     const fetchCustomers = async () => {
         try {
-            const res = await axios.get('http://localhost:5000/api/customers');
+            setLoading(true);
+            const res = await axios.get('http://localhost:5000/api/customers', getConfig());
             setCustomers(res.data);
         } catch (error) {
-            console.error('Error fetching customers', error);
+            console.error('Fetch Error:', error.response?.data?.message || error.message);
         } finally {
             setLoading(false);
         }
@@ -28,15 +44,32 @@ const Customers = () => {
 
     const handleAddCustomer = async (e) => {
         e.preventDefault();
+        
+        // Safety check for Token
+        if (!user?.token) {
+            alert("Session expired. Please login again.");
+            return;
+        }
+
         try {
-            await axios.post('http://localhost:5000/api/customers', newCustomer);
+            await axios.post('http://localhost:5000/api/customers', newCustomer, getConfig());
             setShowModal(false);
             setNewCustomer({ name: '', phone: '' });
-            fetchCustomers();
+            fetchCustomers(); // Refresh the list
         } catch (error) {
-            console.error('Error adding customer', error);
+            const errorMsg = error.response?.data?.message || 'Failed to add customer';
+            console.error('Add Error:', errorMsg);
+            alert(errorMsg);
         }
     };
+
+    if (!user) {
+        return (
+            <Container className="text-center mt-5">
+                <h4>Please login to view Khata Book</h4>
+            </Container>
+        );
+    }
 
     return (
         <Container>
@@ -46,36 +79,37 @@ const Customers = () => {
                         <h2 className="fw-bold mb-0 d-flex align-items-center gap-2">
                             <FaUsers className="text-success" /> Khata Book
                         </h2>
-                        <p className="text-muted">Manage your regular customers and their credit</p>
+                        <p className="text-muted">Manage regular customers and their credit</p>
                     </div>
-                    <Button variant="success" onClick={() => setShowModal(true)} className="d-flex align-items-center gap-2 shadow-sm">
+                    <Button variant="success" onClick={() => setShowModal(true)} className="d-flex align-items-center gap-2 shadow-sm rounded-pill px-4 py-2">
                         <FaPlus /> Add Customer
                     </Button>
                 </div>
 
-                <Card className="shadow-sm border-0" style={{ borderRadius: '16px', overflow: 'hidden' }}>
+                <Card className="shadow-sm border-0" style={{ borderRadius: '20px', overflow: 'hidden' }}>
                     {loading ? (
                         <div className="text-center p-5">
-                            <div className="spinner-border text-success" role="status"></div>
+                            <Spinner animation="border" variant="success" />
+                            <p className="mt-2 text-muted">Loading customers...</p>
                         </div>
                     ) : (
                         <Table responsive hover className="mb-0 align-middle">
                             <thead className="bg-light">
                                 <tr>
-                                    <th className="py-3 px-4 border-bottom-0 text-muted fw-bold">Customer Name</th>
-                                    <th className="py-3 px-4 border-bottom-0 text-muted fw-bold">Contact</th>
-                                    <th className="py-3 px-4 border-bottom-0 text-muted fw-bold">Pending Credit</th>
-                                    <th className="py-3 px-4 border-bottom-0 text-muted fw-bold">Khata Score</th>
+                                    <th className="py-3 px-4 text-muted fw-bold">Customer Name</th>
+                                    <th className="py-3 px-4 text-muted fw-bold">Contact</th>
+                                    <th className="py-3 px-4 text-muted fw-bold">Pending Credit</th>
+                                    <th className="py-3 px-4 text-muted fw-bold text-center">Khata Score</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <AnimatePresence>
+                                <AnimatePresence mode='wait'>
                                     {customers.length === 0 ? (
-                                        <tr>
+                                        <motion.tr initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                                             <td colSpan="4" className="text-center py-5 text-muted">
-                                                No customers found. Click "Add Customer" to start.
+                                                No customers yet. Start by adding your first regular customer!
                                             </td>
-                                        </tr>
+                                        </motion.tr>
                                     ) : (
                                         customers.map((customer) => (
                                             <motion.tr
@@ -83,12 +117,12 @@ const Customers = () => {
                                                 initial={{ opacity: 0 }}
                                                 animate={{ opacity: 1 }}
                                                 exit={{ opacity: 0 }}
-                                                whileHover={{ backgroundColor: 'rgba(16, 185, 129, 0.05)' }}
                                             >
                                                 <td className="px-4 py-3 fw-bold">{customer.name}</td>
                                                 <td className="px-4 py-3">
-                                                    <div className="d-flex align-items-center gap-2 text-muted">
-                                                        {customer.phone ? <><FaPhoneAlt size={12} /> {customer.phone}</> : '-'}
+                                                    <div className="text-muted">
+                                                        <FaPhoneAlt size={12} className="me-2" />
+                                                        {customer.phone || 'No phone'}
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-3">
@@ -96,7 +130,7 @@ const Customers = () => {
                                                         ₹{customer.totalCredit}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-4 py-3 text-center">
                                                     <Badge bg={customer.khataScore >= 600 ? "success" : "warning"} className="p-2 px-3 rounded-pill">
                                                         {customer.khataScore}
                                                     </Badge>
@@ -111,33 +145,22 @@ const Customers = () => {
                 </Card>
             </motion.div>
 
-            {/* Add Customer Modal */}
+            {/* Modal remains same as your snippet */}
             <Modal show={showModal} onHide={() => setShowModal(false)} centered>
-                <Modal.Header closeButton className="border-0 pb-0">
-                    <Modal.Title className="fw-bold">Add New Customer</Modal.Title>
+                <Modal.Header closeButton className="border-0">
+                    <Modal.Title className="fw-bold">New Khata Entry</Modal.Title>
                 </Modal.Header>
-                <Modal.Body>
+                <Modal.Body className="pt-0">
                     <Form onSubmit={handleAddCustomer}>
                         <Form.Group className="mb-3">
-                            <Form.Label className="fw-bold text-muted small">Customer Name</Form.Label>
-                            <Form.Control
-                                type="text"
-                                required
-                                value={newCustomer.name}
-                                onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
-                                placeholder="e.g. Ramesh Kumar"
-                            />
+                            <Form.Label className="small fw-bold text-muted">NAME</Form.Label>
+                            <Form.Control type="text" required value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} placeholder="Full Name" />
                         </Form.Group>
-                        <Form.Group className="mb-3">
-                            <Form.Label className="fw-bold text-muted small">Phone Number (Optional)</Form.Label>
-                            <Form.Control
-                                type="tel"
-                                value={newCustomer.phone}
-                                onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
-                                placeholder="10-digit number"
-                            />
+                        <Form.Group className="mb-4">
+                            <Form.Label className="small fw-bold text-muted">PHONE NUMBER</Form.Label>
+                            <Form.Control type="tel" value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} placeholder="10-digit mobile" />
                         </Form.Group>
-                        <Button variant="success" type="submit" className="w-100 py-2 mt-2 fw-bold text-white rounded">
+                        <Button variant="success" type="submit" className="w-100 py-3 fw-bold rounded-pill shadow-sm">
                             Save Customer
                         </Button>
                     </Form>
