@@ -51,7 +51,8 @@ exports.createBill = async (req, res) => {
             items: finalItems,
             totalAmount,
             paymentMode,
-            status: paymentMode === "credit" ? "pending" : "paid"
+            status: paymentMode === "credit" ? "pending" : "paid",
+            type: "sale" // Explicitly mark as sale
         });
 
         if (paymentMode === "credit" && customerId) {
@@ -69,7 +70,11 @@ exports.createBill = async (req, res) => {
                 await customer.save();
             }
         }
-
+        if (paymentMode === "credit" && customerId) {
+            const customer = await Customer.findById(customerId);
+            customer.totalCredit += totalAmount;
+            await customer.save();
+        }
         res.status(201).json(bill);
     } catch (error) {
         console.error(error);
@@ -87,5 +92,34 @@ exports.getBillHistory = async (req, res) => {
         res.json(bills);
     } catch (error) {
         res.status(500).json({ message: "Error fetching history" });
+    }
+};
+
+exports.recordPayment = async (req, res) => {
+    try {
+        const { customerId, amount, paymentMode } = req.body;
+        const shop = await Shop.findOne({ owner: req.user._id });
+
+        const customer = await Customer.findById(customerId);
+        if (!customer) return res.status(404).json({ message: "Customer not found" });
+
+        // CREATE A HISTORY RECORD FOR THE PAYMENT
+        const paymentRecord = await Bill.create({
+            shop: shop._id,
+            customer: customerId,
+            items: [], // No items for a debt payment
+            totalAmount: amount,
+            paymentMode: paymentMode, // upi or cash
+            status: "paid",
+            type: "payment" // Marked as payment
+        });
+
+        // REDUCE THE CUSTOMER'S DEBT
+        customer.totalCredit -= amount;
+        await customer.save();
+
+        res.status(200).json({ message: "Payment recorded in history", paymentRecord });
+    } catch (error) {
+        res.status(500).json({ message: "Error recording payment" });
     }
 };
